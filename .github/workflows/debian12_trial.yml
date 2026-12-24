@@ -1,0 +1,64 @@
+name: Debian12 trial build
+
+# Builds bash and proot, with all their dependencies, from source for
+# the termux.debian12 package name.
+#
+# This starts on a push, since GitHub only offers a manual "Run workflow"
+# button for workflows that exist on the default branch.
+on:
+  push:
+    branches:
+    - termux-debian12
+    paths:
+    - '.github/workflows/debian12_trial.yml'
+    - 'scripts/properties.sh'
+    - 'scripts/debian12/**'
+
+permissions: {} # none
+
+concurrency:
+  group: debian12-trial
+  cancel-in-progress: true
+
+jobs:
+  build:
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 355
+    steps:
+    - name: Clone repository
+      uses: actions/checkout@v7
+
+    - name: Load Docker image
+      run: ./scripts/run-docker.sh true
+
+    - name: Free disk space
+      run: ./scripts/free-space.sh
+
+    - name: Build packages
+      # Below the job limit, so finished packages are still uploaded.
+      timeout-minutes: 320
+      run: ./scripts/run-docker.sh ./build-package.sh -a aarch64 bash proot
+
+    - name: Collect packages
+      if: always()
+      run: |
+        mkdir -p artifacts
+        ls -l output || true
+        if compgen -G 'output/*.deb' > /dev/null; then
+          (cd output && sha256sum -- *.deb) | tee artifacts/SHA256SUMS
+          # In a tarball, since file names with ":" break upload-artifact.
+          tar -cf artifacts/debs-aarch64.tar -C output .
+        fi
+
+    - name: Upload packages
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: debian12-trial-debs-aarch64
+        path: artifacts
+        if-no-files-found: warn
+
+    - name: Check for old com.termux paths
+      run: ./scripts/debian12/check-debs.sh output
