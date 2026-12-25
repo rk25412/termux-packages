@@ -73,6 +73,17 @@ termux_download() {
 
 	local ACTUAL_CHECKSUM
 	ACTUAL_CHECKSUM=$(sha256sum "$TMPFILE" | cut -d' ' -f1)
+	if [[ -n "$CHECKSUM" && "$CHECKSUM" != "SKIP_CHECKSUM" ]]; then
+		# Servers that generate archives on demand sometimes send a bad copy.
+		local checksum_try
+		for (( checksum_try=1; checksum_try <= 3; checksum_try++ )); do
+			[[ "$ACTUAL_CHECKSUM" == "$CHECKSUM" ]] && break
+			echo "Wrong checksum ${ACTUAL_CHECKSUM} ($(wc -c < "$TMPFILE") bytes), retrying #${checksum_try} download ${URL} in 30"
+			sleep 30
+			curl "${CURL_OPTIONS[@]}" --output "$TMPFILE" "$URL" || continue
+			ACTUAL_CHECKSUM=$(sha256sum "$TMPFILE" | cut -d' ' -f1)
+		done
+	fi
 	if [[ -z "$CHECKSUM" ]]; then
 		printf "WARNING: No checksum check for %s:\nActual: %s\n" \
 			"$URL" "$ACTUAL_CHECKSUM"

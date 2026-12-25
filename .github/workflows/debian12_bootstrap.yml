@@ -12,6 +12,7 @@ on:
     paths:
     - '.github/workflows/debian12_bootstrap.yml'
     - 'scripts/build-bootstraps.sh'
+    - 'scripts/build/termux_download.sh'
     - 'scripts/properties.sh'
     - 'scripts/debian12/**'
     - 'packages/**'
@@ -38,6 +39,20 @@ jobs:
 
     - name: Free disk space
       run: ./scripts/free-space.sh
+
+    - name: Download xkeyboard-config source
+      # It is built last, so find out about download problems now. The build
+      # uses this file if its checksum matches.
+      run: |
+        ./scripts/run-docker.sh bash -euc '
+          . x11-packages/xkeyboard-config/build.sh
+          export TERMUX_PKG_TMPDIR=/tmp
+          cache="$HOME/.termux-build/xkeyboard-config/cache"
+          mkdir -p "$cache"
+          ./scripts/build/termux_download.sh "$TERMUX_PKG_SRCURL" \
+            "$cache/$(basename "$TERMUX_PKG_SRCURL")" "$TERMUX_PKG_SHA256"
+          ls -l "$cache"
+        '
 
     - name: Build bootstrap
       # Below the job limit, so finished packages are still uploaded.
