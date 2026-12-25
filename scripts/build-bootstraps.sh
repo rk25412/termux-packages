@@ -43,6 +43,9 @@ declare -a PACKAGES=()
 # By default it is empty, but can be filled with option '--add'.
 declare -a ADDITIONAL_PACKAGES=()
 
+# A list of packages to include in the bootstrap, with dependencies
+declare -a RUNTIME_PACKAGES=()
+
 # A list of already extracted packages
 declare -a EXTRACTED_PACKAGES=()
 
@@ -130,6 +133,11 @@ extract_debs() {
 
 		if [[ "$current_package_name" == *"-static" ]]; then
 			echo "[*] Skipping static package '$deb'..."
+			continue
+		fi
+
+		if [[ " ${RUNTIME_PACKAGES[*]} " != *" $current_package_name "* ]]; then
+			echo "[*] Skipping build-only package '$current_package_name'..."
 			continue
 		fi
 
@@ -479,11 +487,17 @@ main() {
 			set -e
 		done
 
+		# Leave out packages that were only needed to build other packages.
+		local runtime_packages
+		runtime_packages="$("$TERMUX_SCRIPTDIR/scripts/debian12/runtime-packages.py" \
+			"$TERMUX_BUILT_DEBS_DIRECTORY" "$TERMUX_ARCH" "${PACKAGES[@]}")" || return $?
+		mapfile -t RUNTIME_PACKAGES <<< "$runtime_packages"
+
 		# Extract all debs.
 		extract_debs "$TERMUX_ARCH" || return $?
 
 		# Add termux bootstrap second stage files
-		add_termux_bootstrap_second_stage_files "$package_arch"
+		add_termux_bootstrap_second_stage_files "$TERMUX_ARCH"
 
 		# Create bootstrap archive.
 		create_bootstrap_archive "$TERMUX_ARCH" || return $?

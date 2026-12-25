@@ -1,0 +1,98 @@
+name: Debian12 bootstrap
+
+# Builds the aarch64 bootstrap for the termux.debian12 app from source, and
+# publishes it as a pre-release.
+#
+# This starts on a push, since GitHub only offers a manual "Run workflow"
+# button for workflows that exist on the default branch.
+on:
+  push:
+    branches:
+    - termux-debian12
+    paths:
+    - '.github/workflows/debian12_bootstrap.yml'
+    - 'scripts/build-bootstraps.sh'
+    - 'scripts/properties.sh'
+    - 'scripts/debian12/**'
+    - 'packages/**'
+    - 'x11-packages/**'
+
+permissions: {} # none
+
+concurrency:
+  group: debian12-bootstrap
+  cancel-in-progress: true
+
+jobs:
+  build:
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 355
+    steps:
+    - name: Clone repository
+      uses: actions/checkout@v7
+
+    - name: Load Docker image
+      run: ./scripts/run-docker.sh true
+
+    - name: Free disk space
+      run: ./scripts/free-space.sh
+
+    - name: Build bootstrap
+      # Below the job limit, so finished packages are still uploaded.
+      timeout-minutes: 320
+      run: |
+        ./scripts/run-docker.sh ./scripts/build-bootstraps.sh \
+          --architectures aarch64 \
+          --add proot,openssh,pulseaudio,xkeyboard-config
+
+    - name: Collect packages
+      if: always()
+      run: |
+        mkdir -p artifacts
+        if compgen -G 'output/*.deb' > /dev/null; then
+          # In a tarball, since file names with ":" break upload-artifact.
+          tar -cf artifacts/debs-aarch64.tar -C output .
+        fi
+
+    - name: Upload packages
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: debian12-debs-aarch64
+        path: artifacts
+        if-no-files-found: warn
+
+    - name: Upload bootstrap
+      uses: actions/upload-artifact@v7
+      with:
+        name: debian12-bootstrap-aarch64
+        path: bootstrap-aarch64.zip
+        if-no-files-found: error
+
+    - name: Check bootstrap
+      run: ./scripts/debian12/check-bootstrap.sh bootstrap-aarch64.zip
+
+  release:
+    needs: build
+    permissions:
+      contents: write # to create the release
+    runs-on: ubuntu-26.04
+    steps:
+    - name: Download bootstrap
+      uses: actions/download-artifact@v8
+      with:
+        name: debian12-bootstrap-aarch64
+
+    - name: Publish pre-release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        sha256sum bootstrap-aarch64.zip | tee bootstrap-aarch64.zip.sha256
+        gh release create "debian12-bootstrap-$(date +%Y.%m.%d)-r${{ github.run_number }}" \
+          --target "${{ github.sha }}" --prerelease \
+          --title "aarch64 bootstrap for termux.debian12" \
+          --notes "Built from source at ${{ github.sha }}. SHA-256: $(cut -d' ' -f1 bootstrap-aarch64.zip.sha256)" \
+          bootstrap-aarch64.zip bootstrap-aarch64.zip.sha256
