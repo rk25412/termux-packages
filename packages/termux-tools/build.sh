@@ -23,6 +23,16 @@ TERMUX_PKG_DEPENDS="bzip2, coreutils, curl, dash, diffutils, findutils, gawk, gr
 TERMUX_PKG_RECOMMENDS="ed, dos2unix, inetutils, net-tools, patch, unzip"
 
 termux_step_pre_configure() {
+	# configure only sees exported variables, and otherwise falls back to
+	# `com.termux` for the app package and all paths derived from it.
+	export TERMUX_APP_PACKAGE
+
+	# The scripts assume that app classes are named after the app package,
+	# but the Java namespace of the app does not change with its package name.
+	find scripts -name '*.in' -exec sed -i \
+		-e "s|@TERMUX_APP_PACKAGE@/@TERMUX_APP_PACKAGE@\.app\.|@TERMUX_APP_PACKAGE@/${TERMUX_APP__NAMESPACE}.app.|g" {} +
+	sed -i "s|/data/data/com\.termux/|${TERMUX_APP__DATA_DIR}/|g" termux.properties
+
 	autoreconf -vfi
 }
 

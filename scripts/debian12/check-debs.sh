@@ -6,7 +6,11 @@ set -euo pipefail
 
 DEBS_DIR="${1:?Usage: $0 <debs dir>}"
 OLD_PATH="/data/data/com.termux/"
+OLD_PATH_REGEX="/data/data/com[.]termux/"
 NEW_PREFIX="data/data/termux.debian12/files/usr"
+
+# Comment lines (but not shebangs), and a hint that proot prints.
+HARMLESS='^[[:blank:]]*(#([^!]|$)|\*|//)|^It seems that termux-exec is active and is prepending'
 
 shopt -s nullglob
 debs=("$DEBS_DIR"/*.deb)
@@ -33,7 +37,12 @@ for deb in "${debs[@]}"; do
 
 	# Text and binary files, and symlinks, that mention the old path.
 	hits="$(cd "$work/pkg" && {
-		grep -rlaF -- "$OLD_PATH" . || true
+		while IFS= read -r file; do
+			lines="$(LC_ALL=C grep -aoE "[[:print:][:blank:]]*${OLD_PATH_REGEX}[[:print:]]*" "$file" | LC_ALL=C grep -vE "$HARMLESS" || true)"
+			if [ -n "$lines" ]; then
+				printf '%s: %s\n' "$file" "$(head -n 1 <<< "$lines" | cut -c 1-160)"
+			fi
+		done < <(grep -rlaF -- "$OLD_PATH" . || true)
 		find . -type l -lname "*$OLD_PATH*"
 	})"
 	if [ -n "$hits" ]; then
