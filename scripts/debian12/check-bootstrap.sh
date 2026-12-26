@@ -45,6 +45,12 @@ for file in $REQUIRED; do
 	fi
 done
 
+second_stage="etc/termux/termux-bootstrap/second-stage/termux-bootstrap-second-stage.sh"
+if ! grep -qx 'export TERMUX_PACKAGE_MANAGER="apt"' "$second_stage"; then
+	echo "$second_stage would not run the postinst scripts"
+	bad=1
+fi
+
 for package in $UNWANTED; do
 	if grep -qx "Package: $package" var/lib/dpkg/status; then
 		echo "UNWANTED  $package"

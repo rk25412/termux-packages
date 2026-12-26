@@ -35,6 +35,10 @@ TERMUX_BUILT_PACKAGES_DIRECTORY="/data/data/.built-packages"
 
 IGNORE_BUILD_SCRIPT_NOT_FOUND_ERROR=1
 FORCE_BUILD_PACKAGES=0
+SKIP_BUILD=0
+
+# Used by the second stage, which only runs postinst scripts if this is set.
+TERMUX_PACKAGE_MANAGER="apt"
 
 # A list of packages to build
 declare -a PACKAGES=()
@@ -237,8 +241,8 @@ add_termux_bootstrap_second_stage_files() {
 
 }
 
-# Final stage: generate bootstrap archive and place it to current
-# working directory.
+# Final stage: generate bootstrap archive and place it in the
+# output directory.
 # Information about symlinks is stored in file SYMLINKS.txt.
 create_bootstrap_archive() {
 
@@ -251,10 +255,11 @@ create_bootstrap_archive() {
 			rm -f "$link"
 		done < <(find . -type l -print0)
 
-		zip -r9 "${BOOTSTRAP_TMPDIR}/bootstrap-${1}.zip" ./*
-	)
+		zip -qr9 "${BOOTSTRAP_TMPDIR}/bootstrap-${1}.zip" ./*
+	) || return $?
 
-	mv -f "${BOOTSTRAP_TMPDIR}/bootstrap-${1}.zip" "$TERMUX_PACKAGES_DIRECTORY/"
+	# The only directory of the repository that the container may write to.
+	mv -f "${BOOTSTRAP_TMPDIR}/bootstrap-${1}.zip" "$TERMUX_BUILT_DEBS_DIRECTORY/" || return $?
 
 	echo "[*] Finished successfully (${1})."
 
@@ -303,6 +308,7 @@ Usage:
 Available command_options:
   [ -h  | --help ]             Display this help screen
   [ -f ]             Force build even if packages have already been built.
+  [ --skip-build ]   Use the debs in the output directory as they are.
   [ --android10 ]
                      Generate bootstrap archives for Android 10+ for
                      apk packaging system.
@@ -347,6 +353,9 @@ main() {
 			-h|--help)
 				show_usage
 				return 0
+				;;
+			--skip-build)
+				SKIP_BUILD=1
 				;;
 			--android10)
 				BOOTSTRAP_ANDROID10_COMPATIBLE=true
@@ -482,6 +491,7 @@ main() {
 
 		# Build packages.
 		for package_name in "${PACKAGES[@]}"; do
+			[[ $SKIP_BUILD == "1" ]] && break
 			set +e
 			build_package "$TERMUX_ARCH" "$package_name" || return $?
 			set -e

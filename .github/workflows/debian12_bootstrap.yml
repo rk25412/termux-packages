@@ -24,23 +24,53 @@ concurrency:
   group: debian12-bootstrap
   cancel-in-progress: true
 
+env:
+  # Set to the ID of an earlier run to assemble the bootstrap from its packages
+  # instead of building them again (about an hour). Only works while the package
+  # sources are the same as in that run. Leave empty to build from source.
+  REUSE_PACKAGES_FROM_RUN: "51860340916"
+
 jobs:
   build:
     permissions:
       contents: read
+      actions: read # to download packages of an earlier run
     runs-on: ubuntu-26.04
     timeout-minutes: 355
     steps:
     - name: Clone repository
       uses: actions/checkout@v7
 
+    - name: Check that packages can be reused
+      if: env.REUSE_PACKAGES_FROM_RUN != ''
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REUSE_PACKAGES_FROM_RUN" --jq .head_sha)"
+        git fetch --depth=1 origin "$sha"
+        if ! git diff --exit-code --stat "$sha" HEAD -- packages x11-packages scripts/properties.sh; then
+          echo "::error::Package sources changed since run $REUSE_PACKAGES_FROM_RUN. Empty REUSE_PACKAGES_FROM_RUN to build them."
+          exit 1
+        fi
+
+    - name: Download packages of the earlier run
+      if: env.REUSE_PACKAGES_FROM_RUN != ''
+      uses: actions/download-artifact@v8
+      with:
+        name: debian12-debs-aarch64
+        path: reused
+        run-id: ${{ env.REUSE_PACKAGES_FROM_RUN }}
+        github-token: ${{ github.token }}
+
     - name: Load Docker image
       run: ./scripts/run-docker.sh true
 
     - name: Free disk space
+      if: env.REUSE_PACKAGES_FROM_RUN == ''
       run: ./scripts/free-space.sh
 
     - name: Download xkeyboard-config source
+      if: env.REUSE_PACKAGES_FROM_RUN == ''
       # It is built last, so find out about download problems now. The build
       # uses this file if its checksum matches.
       run: |
@@ -58,9 +88,17 @@ jobs:
       # Below the job limit, so finished packages are still uploaded.
       timeout-minutes: 320
       run: |
-        ./scripts/run-docker.sh ./scripts/build-bootstraps.sh \
+        args=()
+        if [ -n "$REUSE_PACKAGES_FROM_RUN" ]; then
+          mkdir -p output
+          tar -xf reused/debs-aarch64.tar -C output --no-overwrite-dir
+          chmod a+rwX output
+          args+=(--skip-build)
+        fi
+        ./scripts/run-docker.sh ./scripts/build-bootstraps.sh "${args[@]}" \
           --architectures aarch64 \
           --add proot,openssh,pulseaudio,xkeyboard-config
+        mv output/bootstrap-aarch64.zip .
 
     - name: Collect packages
       if: always()
