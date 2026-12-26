@@ -1,34 +1,22 @@
-name: Debian12 bootstrap
+name: Distro app bootstrap
 
-# Builds the aarch64 bootstrap for the termux.debian12 app from source, and
-# publishes it as a pre-release.
+# Builds the aarch64 bootstrap for one of the apps in scripts/distro-apps from
+# source, and publishes it as a pre-release.
 #
-# This starts on a push, since GitHub only offers a manual "Run workflow"
-# button for workflows that exist on the default branch.
+# Push a tag <app>-bootstrap-<version> to start it, for example
+# debian13-bootstrap-v1. The release gets the same tag. This doesn't start by
+# hand, since GitHub only offers a "Run workflow" button for workflows that
+# exist on the default branch.
 on:
   push:
-    branches:
-    - termux-debian12
-    paths:
-    - '.github/workflows/debian12_bootstrap.yml'
-    - 'scripts/build-bootstraps.sh'
-    - 'scripts/build/termux_download.sh'
-    - 'scripts/properties.sh'
-    - 'scripts/debian12/**'
-    - 'packages/**'
-    - 'x11-packages/**'
+    tags:
+    - '*-bootstrap-*'
 
 permissions: {} # none
 
 concurrency:
-  group: debian12-bootstrap
+  group: bootstrap-${{ github.ref_name }}
   cancel-in-progress: true
-
-env:
-  # Set to the ID of an earlier run to assemble the bootstrap from its packages
-  # instead of building them again (about an hour). Only works while the package
-  # sources are the same as in that run. Leave empty to build from source.
-  REUSE_PACKAGES_FROM_RUN: "51860340916"
 
 jobs:
   build:
@@ -41,6 +29,13 @@ jobs:
     - name: Clone repository
       uses: actions/checkout@v7
 
+    - name: Select the app
+      run: |
+        app="${GITHUB_REF_NAME%%-bootstrap-*}"
+        ./scripts/distro-apps/select-app.sh "$app"
+        echo "APP=$app" >> "$GITHUB_ENV"
+        grep -E '^(PACKAGE_NAME|REUSE_PACKAGES_FROM_RUN)=' "scripts/distro-apps/$app.conf" >> "$GITHUB_ENV"
+
     - name: Check that packages can be reused
       if: env.REUSE_PACKAGES_FROM_RUN != ''
       env:
@@ -49,7 +44,7 @@ jobs:
         sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REUSE_PACKAGES_FROM_RUN" --jq .head_sha)"
         git fetch --depth=1 origin "$sha"
         if ! git diff --exit-code --stat "$sha" HEAD -- packages x11-packages scripts/properties.sh; then
-          echo "::error::Package sources changed since run $REUSE_PACKAGES_FROM_RUN. Empty REUSE_PACKAGES_FROM_RUN to build them."
+          echo "::error::Package sources changed since run $REUSE_PACKAGES_FROM_RUN. Empty REUSE_PACKAGES_FROM_RUN in scripts/distro-apps/$APP.conf to build them."
           exit 1
         fi
 
@@ -57,7 +52,7 @@ jobs:
       if: env.REUSE_PACKAGES_FROM_RUN != ''
       uses: actions/download-artifact@v8
       with:
-        name: debian12-debs-aarch64
+        name: ${{ env.APP }}-debs-aarch64
         path: reused
         run-id: ${{ env.REUSE_PACKAGES_FROM_RUN }}
         github-token: ${{ github.token }}
@@ -113,19 +108,19 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v7
       with:
-        name: debian12-debs-aarch64
+        name: ${{ env.APP }}-debs-aarch64
         path: artifacts
         if-no-files-found: warn
 
     - name: Upload bootstrap
       uses: actions/upload-artifact@v7
       with:
-        name: debian12-bootstrap-aarch64
+        name: bootstrap-aarch64
         path: bootstrap-aarch64.zip
         if-no-files-found: error
 
     - name: Check bootstrap
-      run: ./scripts/debian12/check-bootstrap.sh bootstrap-aarch64.zip
+      run: ./scripts/distro-apps/check-bootstrap.sh bootstrap-aarch64.zip "$PACKAGE_NAME"
 
   release:
     needs: build
@@ -136,7 +131,7 @@ jobs:
     - name: Download bootstrap
       uses: actions/download-artifact@v8
       with:
-        name: debian12-bootstrap-aarch64
+        name: bootstrap-aarch64
 
     - name: Publish pre-release
       env:
@@ -144,8 +139,7 @@ jobs:
         GH_REPO: ${{ github.repository }}
       run: |
         sha256sum bootstrap-aarch64.zip | tee bootstrap-aarch64.zip.sha256
-        gh release create "debian12-bootstrap-$(date +%Y.%m.%d)-r${{ github.run_number }}" \
-          --target "${{ github.sha }}" --prerelease \
-          --title "aarch64 bootstrap for termux.debian12" \
+        gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
+          --title "aarch64 bootstrap for termux.${GITHUB_REF_NAME%%-bootstrap-*}" \
           --notes "Built from source at ${{ github.sha }}. SHA-256: $(cut -d' ' -f1 bootstrap-aarch64.zip.sha256)" \
           bootstrap-aarch64.zip bootstrap-aarch64.zip.sha256

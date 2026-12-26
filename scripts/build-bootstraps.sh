@@ -499,7 +499,7 @@ main() {
 
 		# Leave out packages that were only needed to build other packages.
 		local runtime_packages
-		runtime_packages="$("$TERMUX_SCRIPTDIR/scripts/debian12/runtime-packages.py" \
+		runtime_packages="$("$TERMUX_SCRIPTDIR/scripts/distro-apps/runtime-packages.py" \
 			"$TERMUX_BUILT_DEBS_DIRECTORY" "$TERMUX_ARCH" "${PACKAGES[@]}")" || return $?
 		mapfile -t RUNTIME_PACKAGES <<< "$runtime_packages"
 

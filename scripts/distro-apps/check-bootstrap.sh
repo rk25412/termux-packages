@@ -1,13 +1,14 @@
 #!/bin/bash
-# Usage: check-bootstrap.sh <bootstrap zip>
+# Usage: check-bootstrap.sh <bootstrap zip> <app package name>
 # Fails if the bootstrap still refers to the com.termux app data directory,
 # misses a program that the app needs, or contains build-only packages.
 set -euo pipefail
 
-ZIP="${1:?Usage: $0 <bootstrap zip>}"
+ZIP="${1:?Usage: $0 <bootstrap zip> <app package name>}"
+PACKAGE_NAME="${2:?Usage: $0 <bootstrap zip> <app package name>}"
 OLD_PATH="/data/data/com.termux/"
 OLD_PATH_REGEX="/data/data/com[.]termux/"
-NEW_PREFIX="/data/data/termux.debian12/files/usr"
+NEW_PREFIX="/data/data/$PACKAGE_NAME/files/usr"
 
 # Comment lines (but not shebangs), and a hint that proot prints.
 HARMLESS='^[[:blank:]]*(#([^!]|$)|\*|//)|^It seems that termux-exec is active and is prepending'
